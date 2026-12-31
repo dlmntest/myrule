@@ -1,0 +1,47 @@
+name: Build sing-box SRS rule-sets
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'Direct.txt'
+      - 'customproxy.txt'
+      - 'scripts/build_srs.py'
+      - '.github/workflows/build-srs.yml'
+  schedule:
+    - cron: '0 20 * * *' # Daily 04:00 CST (UTC+8)
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install latest stable sing-box
+        run: |
+          TAG=$(curl -sL https://api.github.com/repos/SagerNet/sing-box/releases/latest | jq -r '.tag_name')
+          VER="${TAG#v}"
+          curl -sL "https://github.com/SagerNet/sing-box/releases/download/${TAG}/sing-box-${VER}-linux-amd64.tar.gz" -o sb.tgz
+          tar -xzf sb.tgz
+          sudo install -m 755 "sing-box-${VER}-linux-amd64/sing-box" /usr/local/bin/sing-box
+          sing-box version
+
+      - name: Compile 12 SRS rule-sets
+        run: python3 scripts/build_srs.py --sing-box /usr/local/bin/sing-box
+
+      - name: Commit and push updated SRS files
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add srs/
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(srs): update compiled sing-box rule-sets"
+            git push
+          else
+            echo "No changes to srs/"
+          fi
